@@ -107,6 +107,18 @@ function build() {
   const tabsLike = pre => Object.keys(S).filter(n => n.startsWith(pre));
   const posts = (pre, page) => tabsLike(pre).flatMap(n => table(G(n), r => cell(r, 0) === 'STT' && cell(r, 1) === 'Ngày đăng').filter(x => /^\d+$/.test(x.STT) && dmy(x['Ngày đăng'])).map(x => ({ ...x, page, date: dmy(x['Ngày đăng']), key: `${page}|${x['Ngày đăng']}|${x.STT}` }))).sort((a, b) => a.date - b.date);
   m.content = { ksb: posts('Lịch bài KSB', 'ksb'), dc: posts('Lịch bài Đất Cuốc', 'dc') };
+  // bài có tab trong Docs nhưng chưa có dòng trong Sheet lịch bài: vẫn hiện trên lịch
+  ['ksb', 'dc'].forEach(page => {
+    const D = (window.KSB_CONTENT_DOCS || {})[page]; if (!D || !D.live) return;
+    const have = new Set(m.content[page].map(p => fDM(p.date))); const t0 = new Date();
+    D.live.forEach(x => {
+      if (have.has(x.d)) return; have.add(x.d);
+      const [dd, mo] = x.d.split('/').map(Number); let y = t0.getFullYear(); if (mo - 1 < t0.getMonth() - 6) y++; else if (mo - 1 > t0.getMonth() + 6) y--;
+      const ds = `${x.d}/${y}`;
+      m.content[page].push({ page, date: new Date(y, mo - 1, dd), key: `${page}|${ds}|doc`, STT: '', 'Ngày đăng': ds, 'Tiêu đề / chủ đề': x.t || 'Bài trong Google Docs', 'Trụ cột': 'Mới từ Docs', 'Định dạng': '', 'Trạng thái': 'Chờ duyệt' });
+    });
+    m.content[page].sort((a, b) => a.date - b.date);
+  });
   m.approvals = {}; m.writers = [];
   table(G('Duyệt nội dung'), r => cell(r, 0) === 'Page' && cell(r, 1) === 'Ngày đăng', 0, false).forEach(x => { if (x['Khóa']) m.approvals[x['Khóa']] = { st: x['Trạng thái duyệt'], at: x['Cập nhật lúc'], note: x['Ghi chú'], writer: x['Người viết'] || '' }; if (x['Danh sách người viết']) m.writers.push(x['Danh sách người viết']); });
   if (!m.writers.length) m.writers = (CFG.WRITERS || ['Minh Triết', 'Huỳnh Khánh Anh Thư']).slice();
@@ -120,9 +132,15 @@ const state = { source: 'snapshot', updated: null, error: null, sig: '' };
 function hashStr(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; }
 function apply(payload, source) {
   if (payload.private) SP = payload.private;
-  const sig = String(hashStr(JSON.stringify(payload.sheets) + Object.keys(SP).length)); const changed = sig !== state.sig;
+  const sig = String(hashStr(JSON.stringify(payload.sheets) + JSON.stringify(payload.docs || '') + Object.keys(SP).length)); const changed = sig !== state.sig;
+  if (payload.docs) mergeDocs(payload.docs);
   S = payload.sheets || {}; state.sig = sig; state.source = source; state.updated = payload.updated ? new Date(payload.updated) : new Date();
   if (changed) build(); return changed;
+}
+/* Tab bài viết đọc trực tiếp từ Google Docs (Code.gs → docs) ghi đè link tĩnh trong data/content-docs.js */
+function mergeDocs(docs) {
+  const all = window.KSB_CONTENT_DOCS = window.KSB_CONTENT_DOCS || {};
+  Object.keys(docs).forEach(page => { const D = all[page]; if (!D || !Array.isArray(docs[page])) return; D.tabs = {}; D.live = docs[page]; docs[page].forEach(x => { if (!D.tabs[x.d]) D.tabs[x.d] = x.id; }); });
 }
 async function fetchLive(pw) {
   if (!CFG.APPS_SCRIPT_URL) throw new Error('Chưa cấu hình APPS_SCRIPT_URL');
@@ -132,7 +150,7 @@ async function fetchLive(pw) {
   finally { clearTimeout(to); }
 }
 async function load(first) {
-  try { const data = await fetchLive(LOCK.pw); const ch = apply(data, 'live'); state.error = null; try { localStorage.setItem(CACHE_KEY, JSON.stringify({ source: data.source, updated: data.updated, sheets: data.sheets })); } catch (_) { } return ch || first; }
+  try { const data = await fetchLive(LOCK.pw); const ch = apply(data, 'live'); state.error = null; try { localStorage.setItem(CACHE_KEY, JSON.stringify({ source: data.source, updated: data.updated, sheets: data.sheets, docs: data.docs })); } catch (_) { } return ch || first; }
   catch (e) {
     state.error = CFG.APPS_SCRIPT_URL ? e.message : null;
     if (first || state.source !== 'live') {

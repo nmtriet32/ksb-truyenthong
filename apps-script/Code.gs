@@ -29,6 +29,10 @@ const MONEY_HEAD = /ngân sách|thành tiền|đơn giá|vnđ|chi phí \(|số t
 const MONEY_SECTION = /^\d+\.\s*NGÂN SÁCH/i;
 const LOCK = 'Nội dung thuộc mục Ngân sách (cần mật khẩu)';
 
+// File Google Docs chứa bài của từng fanpage. Mỗi bài một tab, tên tab bắt đầu bằng "dd/mm" (vd "24/11 - Kiến thức...").
+// Trang đọc danh sách tab mỗi lần làm mới → tạo tab mới trong Docs là trang tự có link + hiện bài.
+const CONTENT_DOCS = { ksb: '1PXvQoIZ8M399ZmQ98XcdSGLK59IzwWZbs0c9Xl_MO3w', dc: '1ix96yVKnZ5FAQOnjVHPu9og4FkqUAJs3SVprnmHT5nw' };
+
 function doGet(e) {
   const p = (e && e.parameter) || {};
   if (TOKEN && p.token !== TOKEN) return json_({ error: 'unauthorized', message: 'Sai hoặc thiếu token.' });
@@ -53,7 +57,7 @@ function buildData_(withBudget) {
     sheets[name] = pub.rows;
     if (withBudget && pub.changed) priv[name] = values;
   });
-  const out = { source: 'live', title: ss.getName(), updated: new Date().toISOString(), sheets: sheets };
+  const out = { source: 'live', title: ss.getName(), updated: new Date().toISOString(), sheets: sheets, docs: docTabs_() };
   if (withBudget) out.private = priv;
   return out;
 }
@@ -158,6 +162,26 @@ function setWriter_(p) {
   } finally { lock.releaseLock(); }
 }
 
+/** Danh sách tab bài viết trong từng file Docs: { ksb: [{d:'24/11', t:'tên bài', id:'t.xxx'}], dc: [...] }. Lỗi thì bỏ qua page đó. */
+function docTabs_() {
+  const out = {};
+  Object.keys(CONTENT_DOCS).forEach(function (page) {
+    try {
+      const list = [];
+      const walk = function (tabs) {
+        tabs.forEach(function (tb) {
+          const m = String(tb.getTitle()).trim().match(/^(\d{1,2})[\/.-](\d{1,2})(?:[\/.-]\d{2,4})?\s*[-–—:|]?\s*(.*)$/);
+          if (m) list.push({ d: ('0' + m[1]).slice(-2) + '/' + ('0' + m[2]).slice(-2), t: m[3].trim(), id: tb.getId() });
+          walk(tb.getChildTabs());
+        });
+      };
+      walk(DocumentApp.openById(CONTENT_DOCS[page]).getTabs());
+      out[page] = list;
+    } catch (err) { (out.loi = out.loi || {})[page] = String(err && err.message || err); /* trang dùng link trong data/content-docs.js */ }
+  });
+  return out;
+}
+
 /** Bỏ ô trống ở cuối mỗi dòng và các dòng trống ở cuối bảng. */
 function trim_(rows) {
   const out = rows.map(function (r) {
@@ -177,4 +201,5 @@ function json_(obj) {
 function testDoGet() {
   Logger.log('Công khai: ' + Object.keys(buildData_(false).sheets).length + ' tab');
   Logger.log('Ngân sách: ' + Object.keys(buildData_(true).private).length + ' tab');
+  Logger.log('Tab Docs: ' + JSON.stringify(docTabs_()));
 }

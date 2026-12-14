@@ -391,6 +391,13 @@ body[data-g="noi-dung"]{--acc:#be185d;--acc-soft:#fcebf3}
 .cp-m{display:flex;flex-wrap:wrap;gap:4px}
 .cp-m span{font-size:9.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--pc);background:color-mix(in srgb,var(--pc) 10%,#fff);border-radius:4px;padding:1px 5px}
 .cp-m span+span{color:var(--muted);background:#f1f4f8}
+.mchip{position:relative;display:inline-flex;max-width:100%;min-width:0;color:var(--pc);background:color-mix(in srgb,var(--pc) 10%,#fff);border-radius:4px;cursor:pointer}
+.mchip+.mchip{color:var(--muted);background:#f1f4f8}
+.mchip select{appearance:none;-webkit-appearance:none;border:0;background:transparent;font:inherit;font-size:9.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:inherit;cursor:pointer;max-width:100%;min-width:0;height:17px;line-height:15px;padding:1px 14px 1px 5px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;outline:none}
+.mchip::after{content:"";position:absolute;right:5px;top:5px;width:4px;height:4px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);pointer-events:none;opacity:.6}
+.mchip:hover{box-shadow:inset 0 0 0 1px currentColor}
+.mchip.unset{color:#be185d;background:#fff;outline:1px dashed #e8b4cb;outline-offset:-1px}
+.mchip.busy{opacity:.5;pointer-events:none}
 .cp-t{font-size:12.5px;font-weight:600;line-height:1.35;color:var(--navy);text-decoration:none;overflow-wrap:anywhere}
 a.cp-t:hover{color:#be185d;text-decoration:underline}
 a.cp-t svg{width:12px;height:12px;stroke:currentColor;margin-left:4px;vertical-align:-1px;transform:rotate(-45deg)}

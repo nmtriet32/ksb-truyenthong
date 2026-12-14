@@ -119,7 +119,10 @@ Không bao giờ đưa mật khẩu vào file nào trong thư mục này.
 
 - Lịch đọc mọi tab tên bắt đầu bằng "Lịch bài KSB" hoặc "Lịch bài Đất Cuốc" (thêm tab tháng mới cứ đặt tên theo mẫu đó).
 - Bấm tiêu đề bài: mở đúng tab của bài trong file Docs "Bài đăng fanpage KSB" / "Bài đăng fanpage KCN Đất Cuốc".
-  Bài chưa có tab thì mở đầu file. Danh sách tab nằm trong `data/content-docs.js` (Claude cập nhật khi có bài mới).
+  Danh sách tab đọc trực tiếp từ Docs mỗi lần làm mới (`data/content-docs.js` chỉ là dự phòng).
+- **Docs = thân bài, Sheet = bộ khung.** Tạo tab Docs mới tên "dd/mm - tên bài" → lịch tự hiện bài đó với 2 ô trống
+  **+ Trụ cột**, **+ Định dạng**. Chọn xong, Sheet tự thêm dòng vào tab "Lịch bài …" đúng tháng (STT nối tiếp, Trạng thái "Chờ duyệt").
+  Bài đã có dòng thì bấm nhãn để đổi. Lựa chọn chỉ gồm các giá trị đã có trong cột đó của Sheet: muốn thêm trụ cột/định dạng mới thì gõ vào Sheet trước.
 - Nút **Duyệt** / **Cần sửa**: khi đã nối Apps Script, lựa chọn ghi vào tab **Duyệt nội dung** của Sheet, ai mở link cũng thấy;
   lần bấm đầu hỏi mật khẩu lãnh đạo (cùng mật khẩu mục Ngân sách). Chưa nối Apps Script thì chỉ lưu trên trình duyệt đang dùng.
 - Góp ý chi tiết: ghi comment ngay trong file Docs của bài.

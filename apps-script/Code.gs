@@ -111,6 +111,7 @@ function doPost(e) {
   try { p = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (err) { return json_({ error: 'bad_request', message: 'Dữ liệu gửi lên không đọc được.' }); }
   if (TOKEN && p.token !== TOKEN) return json_({ error: 'unauthorized', message: 'Sai hoặc thiếu token.' });
   if (p.action === 'writer') return setWriter_(p);
+  if (p.action === 'meta') return setMeta_(p);
   const chk = checkPassword_(p.pw || '');
   if (!chk.ok) return json_({ error: 'bad_password', message: chk.message });
   if (p.action === 'data') return json_(buildData_(true));
@@ -159,6 +160,76 @@ function setWriter_(p) {
     }
     sh.getRange(5 + i, 9).setNumberFormat('@').setValue(writer);
     return json_({ ok: true });
+  } finally { lock.releaseLock(); }
+}
+
+/**
+ * Chọn Trụ cột / Định dạng cho một bài trên lịch Nội dung (không cần mật khẩu, như chọn người viết).
+ * Sheet là bộ khung: chỉ nhận giá trị đã có trong cột đó ở các tab "Lịch bài …" của page.
+ * Bài đã có dòng trong Sheet → sửa ô. Bài mới chỉ có tab Docs → thêm dòng vào tab lịch đúng tháng (STT nối tiếp),
+ * đồng thời đổi khóa duyệt/người viết từ "page|ngày|doc" sang khóa mới.
+ */
+const CONTENT_TABS = { ksb: 'Lịch bài KSB', dc: 'Lịch bài Đất Cuốc' };
+const META_FIELDS = ['Trụ cột', 'Định dạng'];
+function setMeta_(p) {
+  const prefix = CONTENT_TABS[p.page];
+  if (!prefix || META_FIELDS.indexOf(p.field) === -1 || !/^\d{2}\/\d{2}\/\d{4}$/.test(String(p.date || ''))) return json_({ error: 'bad_request', message: 'Thiếu page, ngày hoặc cột.' });
+  const value = String(p.value || '').trim();
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const tabs = ss.getSheets().filter(function (sh) { return sh.getName().indexOf(prefix) === 0; }).map(function (sh) {
+      const v = sh.getDataRange().getDisplayValues();
+      const h = v.findIndex(function (r) { return String(r[0]).trim() === 'STT' && String(r[1]).trim() === 'Ngày đăng'; });
+      return { sh: sh, v: v, h: h, head: h >= 0 ? v[h].map(function (c) { return String(c).trim(); }) : [] };
+    }).filter(function (t) { return t.h >= 0; });
+    if (!tabs.length) return json_({ error: 'no_sheet', message: 'Chưa có tab ' + prefix + '…' });
+    const opts = {}; let hit = null;
+    tabs.forEach(function (t) {
+      const c = t.head.indexOf(p.field);
+      for (let i = t.h + 1; i < t.v.length; i++) {
+        if (!/^\d+$/.test(String(t.v[i][0]).trim())) continue;
+        if (c >= 0 && String(t.v[i][c]).trim()) opts[String(t.v[i][c]).trim()] = 1;
+        if (!hit && String(t.v[i][1]).trim() === p.date) hit = { t: t, row: i + 1 };
+      }
+    });
+    if (value && !opts[value]) return json_({ error: 'bad_request', message: '"' + value + '" chưa có trong cột ' + p.field + ' của Sheet.' });
+    if (hit) {
+      const c = hit.t.head.indexOf(p.field); if (c < 0) return json_({ error: 'no_column', message: 'Tab ' + hit.t.sh.getName() + ' chưa có cột ' + p.field });
+      hit.t.sh.getRange(hit.row, c + 1).setValue(value);
+      return json_({ ok: true });
+    }
+    // Bài mới từ Docs: thêm dòng vào tab có bài cùng tháng, không có thì tab có bài mới nhất
+    const d = p.date.split('/').map(Number), when = new Date(d[2], d[1] - 1, d[0]);
+    const rowsOf = function (t) { const out = []; for (let i = t.h + 1; i < t.v.length; i++) { const r = t.v[i]; const m = String(r[1]).match(/^(\d{2})\/(\d{2})\/(\d{4})$/); if (/^\d+$/.test(String(r[0]).trim()) && m) out.push({ row: i + 1, stt: +r[0], date: new Date(+m[3], +m[2] - 1, +m[1]) }); } return out; };
+    let t = tabs.find(function (x) { return rowsOf(x).some(function (r) { return r.date.getFullYear() === when.getFullYear() && r.date.getMonth() === when.getMonth(); }); });
+    if (!t) t = tabs.slice().sort(function (a, b) { const la = rowsOf(a).pop(), lb = rowsOf(b).pop(); return (lb ? +lb.date : 0) - (la ? +la.date : 0); })[0];
+    const rs = rowsOf(t), stt = rs.reduce(function (m, r) { return Math.max(m, r.stt); }, 0) + 1;
+    const before = rs.filter(function (r) { return r.date <= when; }).pop() || rs[rs.length - 1];
+    const sh = t.sh, at = before ? before.row : t.h + 1;
+    sh.insertRowAfter(at);
+    const nr = at + 1, nc = t.head.length;
+    if (before) { // giữ công thức (vd Hạn duyệt xong tự tính) và kiểu ngày của dòng trên
+      const f = sh.getRange(at, 1, 1, nc).getFormulasR1C1()[0];
+      f.forEach(function (x, j) { if (x) sh.getRange(nr, j + 1).setFormulaR1C1(x); });
+    }
+    const set = function (name, val) { const c = t.head.indexOf(name); if (c >= 0) sh.getRange(nr, c + 1).setValue(val); };
+    const dateCell = sh.getRange(nr, 2), prevDate = before ? sh.getRange(at, 2).getValue() : '';
+    if (prevDate instanceof Date) { dateCell.setNumberFormat(sh.getRange(at, 2).getNumberFormat()).setValue(when); } else { dateCell.setNumberFormat('@').setValue(p.date); }
+    sh.getRange(nr, 1).setValue(stt);
+    set('Thứ', ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][when.getDay()]);
+    set('Tháng', 'T' + (when.getMonth() + 1));
+    set(p.field, value);
+    set('Tiêu đề / chủ đề', String(p.title || ''));
+    set('Trạng thái', 'Chờ duyệt');
+    set('Link bài / ghi chú', 'Bài viết: ' + p.date.slice(0, 5) + ' - ' + String(p.title || '') + '\nDòng tự thêm từ dashboard khi chọn ' + p.field + '.');
+    const newKey = p.page + '|' + p.date + '|' + stt;
+    const ap = ss.getSheetByName(APPROVAL_SHEET);
+    if (ap && p.key && ap.getLastRow() > 4) {
+      const keys = ap.getRange(5, 8, ap.getLastRow() - 4, 1).getDisplayValues();
+      keys.forEach(function (r, i) { if (r[0] === p.key) { ap.getRange(5 + i, 3).setNumberFormat('@').setValue(String(stt)); ap.getRange(5 + i, 8).setNumberFormat('@').setValue(newKey); } });
+    }
+    return json_({ ok: true, added: sh.getName(), key: newKey });
   } finally { lock.releaseLock(); }
 }
 

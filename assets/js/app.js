@@ -115,10 +115,12 @@ function build() {
       if (have.has(x.d)) return; have.add(x.d);
       const [dd, mo] = x.d.split('/').map(Number); let y = t0.getFullYear(); if (mo - 1 < t0.getMonth() - 6) y++; else if (mo - 1 > t0.getMonth() + 6) y--;
       const ds = `${x.d}/${y}`;
-      m.content[page].push({ page, date: new Date(y, mo - 1, dd), key: `${page}|${ds}|doc`, STT: '', 'Ngày đăng': ds, 'Tiêu đề / chủ đề': x.t || 'Bài trong Google Docs', 'Trụ cột': 'Mới từ Docs', 'Định dạng': '', 'Trạng thái': 'Chờ duyệt' });
+      m.content[page].push({ page, date: new Date(y, mo - 1, dd), key: `${page}|${ds}|doc`, STT: '', 'Ngày đăng': ds, 'Tiêu đề / chủ đề': x.t || 'Bài trong Google Docs', 'Trụ cột': '', 'Định dạng': '', 'Trạng thái': 'Chờ duyệt', doc: true });
     });
     m.content[page].sort((a, b) => a.date - b.date);
   });
+  // bộ khung lựa chọn (Trụ cột, Định dạng) = các giá trị đã có trong tab lịch bài của từng page
+  m.opts = {}; ['ksb', 'dc'].forEach(page => { m.opts[page] = {}; META_F.forEach(f => { m.opts[page][f] = [...new Set(m.content[page].map(p => String(p[f] || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi')); }); });
   m.approvals = {}; m.writers = [];
   table(G('Duyệt nội dung'), r => cell(r, 0) === 'Page' && cell(r, 1) === 'Ngày đăng', 0, false).forEach(x => { if (x['Khóa']) m.approvals[x['Khóa']] = { st: x['Trạng thái duyệt'], at: x['Cập nhật lúc'], note: x['Ghi chú'], writer: x['Người viết'] || '' }; if (x['Danh sách người viết']) m.writers.push(x['Danh sách người viết']); });
   if (!m.writers.length) m.writers = (CFG.WRITERS || ['Minh Triết', 'Huỳnh Khánh Anh Thư']).slice();
@@ -616,6 +618,7 @@ const APPROVE_LOCAL_KEY = 'ksb-content-approvals-local';
 let APPROVE_LOCAL = (() => { try { return JSON.parse(localStorage.getItem(APPROVE_LOCAL_KEY) || '{}') || {}; } catch (_) { return {}; } })();
 const PAGE_NAME = { ksb: 'Fanpage KSB', dc: 'Fanpage KCN Đất Cuốc' };
 const apprOf = k => (APPROVE_LOCAL[k] && !CFG.APPS_SCRIPT_URL ? APPROVE_LOCAL[k] : M.approvals[k]) || {};
+const META_F = ['Trụ cột', 'Định dạng'];
 const PILLAR_C = ['#0a4e9b', '#ed1c24', '#1a7f4b', '#c98a00', '#6a4fb3', '#0f766e', '#be185d', '#5b8fd1', '#8a5d00'];
 const pillarColor = (() => { const m = {}; return t => (m[t] = m[t] || PILLAR_C[Object.keys(m).length % PILLAR_C.length]); })();
 function docLink(post) {
@@ -629,8 +632,8 @@ function postCard(p) {
   const a = apprOf(p.key), st = a.st || '';
   const cls = st === 'Đã duyệt' ? 'ok' : st === 'Cần sửa' ? 'fix' : '';
   const link = docLink(p), D = (window.KSB_CONTENT_DOCS || {})[p.page] || {}, hasTab = D.tabs && D.tabs[fDM(p.date)];
-  return `<div class="cpost ${cls}" style="--pc:${pillarColor(p['Trụ cột'])}">
-    <div class="cp-m"><span>${esc(p['Trụ cột'])}</span><span>${esc(p['Định dạng'])}</span></div>
+  return `<div class="cpost ${cls}" style="--pc:${p['Trụ cột'] ? pillarColor(p['Trụ cột']) : '#8a94a6'}">
+    <div class="cp-m">${META_F.map(f => metaChip(p, f)).join('')}</div>
     ${link ? `<a class="cp-t" href="${link}" target="_blank" rel="noopener" title="${hasTab ? 'Mở bài trong Google Docs' : 'Bài chưa có tab riêng, mở file Docs'}">${esc(p['Tiêu đề / chủ đề'])}${ic('arrow')}</a>` : `<div class="cp-t">${esc(p['Tiêu đề / chủ đề'])}</div>`}
     <div class="cp-a" data-key="${esc(p.key)}">
       <button type="button" class="ap ok ${st === 'Đã duyệt' ? 'on' : ''}" data-st="Đã duyệt" title="Đã xem, duyệt và triển khai">${ic('check')}<span>Duyệt</span></button>
@@ -638,6 +641,23 @@ function postCard(p) {
     </div>
     ${st ? `<div class="cp-s">${st === 'Đã duyệt' ? 'Đã duyệt' : 'Cần sửa, xem góp ý trong Docs'}${a.at ? ` · ${esc(a.at)}` : ''}</div>` : `<div class="cp-s muted">${esc(p['Trạng thái'] || 'Chờ duyệt')}${hasTab ? '' : ' · chưa có bài viết'}</div>`}
   </div>`;
+}
+/* Nhãn Trụ cột / Định dạng: chọn ngay trên ô bài, lưu về Sheet (bài mới từ Docs thì Sheet tự thêm dòng) */
+function metaChip(p, f) {
+  const v = String(p[f] || '').trim(), opts = ((M.opts || {})[p.page] || {})[f] || [];
+  if (!CFG.APPS_SCRIPT_URL) return v ? `<span>${esc(v)}</span>` : '';
+  const list = !v || opts.includes(v) ? opts : opts.concat(v);
+  return `<label class="mchip ${v ? '' : 'unset'}" title="${v ? esc(f) + ': ' + esc(v) + ' (bấm để đổi)' : 'Chọn ' + esc(f.toLowerCase())}"><select data-key="${esc(p.key)}" data-f="${esc(f)}" aria-label="${esc(f)} bài ngày ${fDate(p.date)}"><option value="">${v ? '— bỏ chọn —' : '+ ' + esc(f)}</option>${list.map(o => `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
+}
+async function saveMeta(sel) {
+  const key = sel.dataset.key, f = sel.dataset.f, value = sel.value;
+  const post = M.content.ksb.concat(M.content.dc).find(p => p.key === key); if (!post) return;
+  const lab = sel.closest('.mchip'); lab.classList.add('busy');
+  try {
+    const res = await fetch(CFG.APPS_SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token: CFG.TOKEN || '', action: 'meta', page: post.page, date: post['Ngày đăng'], title: post['Tiêu đề / chủ đề'], field: f, value, key }) });
+    const data = await res.json(); if (data.error) throw new Error(data.message || data.error);
+    post[f] = value; await load(false); render(true);
+  } catch (err) { lab.classList.remove('busy'); alert('Chưa lưu được ' + f.toLowerCase() + ': ' + err.message); render(true); }
 }
 const WRITER_LOCAL_KEY = 'ksb-content-writers-local';
 let WRITER_LOCAL = (() => { try { return JSON.parse(localStorage.getItem(WRITER_LOCAL_KEY) || '{}') || {}; } catch (_) { return {}; } })();
@@ -669,6 +689,7 @@ function syncNote() {
 function bindApprove() {
   if (bindApprove.done) return; bindApprove.done = true;
   $('#page').addEventListener('change', async e => {
+    const ms = e.target.closest('.mchip select'); if (ms) return saveMeta(ms);
     const sel = e.target.closest('.wsel select'); if (!sel) return;
     const key = sel.dataset.key, writer = sel.value;
     const post = M.content.ksb.concat(M.content.dc).find(p => p.key === key); if (!post) return;
